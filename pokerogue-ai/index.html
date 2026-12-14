@@ -20,6 +20,8 @@
   button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
                           border-radius: 6px; padding: 5px 10px; }
   button { cursor: pointer; }
+  #speedBtns { display: inline-flex; gap: 4px; }
+  #speedBtns button { padding: 3px 8px; }
   button:hover:not(:disabled) { border-color: var(--accent); }
   button:disabled { opacity: .4; cursor: default; }
   button.primary { background: var(--accent); color: #0b1020; border-color: var(--accent); font-weight: 600; }
@@ -108,9 +110,8 @@
   <div class="group">
     <button id="step" title="한 단계 진행 (→)">⏭ 한 단계</button>
     <button id="auto" class="primary" title="자동 진행 / 일시정지 (Space)">▶ 자동</button>
-    <label class="status" for="speed">속도</label>
-    <input id="speed" type="range" min="0" max="6" value="3" step="1">
-    <span class="status" id="speedText"></span>
+    <span class="status">속도</span>
+    <span id="speedBtns"></span>
   </div>
 </header>
 
@@ -152,6 +153,11 @@
 </footer>
 
 <script>
+const TYPE_KO = {
+  NORMAL: "노말", FIRE: "불꽃", WATER: "물", ELECTRIC: "전기", GRASS: "풀", ICE: "얼음", FIGHTING: "격투", POISON: "독",
+  GROUND: "땅", FLYING: "비행", PSYCHIC: "에스퍼", BUG: "벌레", ROCK: "바위", GHOST: "고스트", DRAGON: "드래곤", DARK: "악",
+  STEEL: "강철", FAIRY: "페어리", STELLAR: "스텔라", UNKNOWN: "???",
+};
 const TYPE_COLORS = {
   NORMAL: "#9099a1", FIGHTING: "#ce4069", FLYING: "#8fa8dd", POISON: "#ab6ac8", GROUND: "#d97746", ROCK: "#c5b78c",
   BUG: "#90c12c", GHOST: "#5269ac", STEEL: "#5a8ea1", FIRE: "#ff9c54", WATER: "#4d90d5", GRASS: "#63bb5b",
@@ -163,8 +169,8 @@ const KIND_LABEL = {
   learn_move: "기술 배우기", release: "놓아줄 포켓몬 선택", confirm: "확인", option: "선택지", game_over: "게임 종료",
 };
 const SPEEDS = [
-  { label: "0.25×", ms: 2000 }, { label: "0.5×", ms: 1000 }, { label: "1×", ms: 500 }, { label: "2×", ms: 250 },
-  { label: "5×", ms: 100 }, { label: "20×", ms: 25 }, { label: "최대", ms: 0 },
+  { label: "0.5×", ms: 1000 }, { label: "1×", ms: 500 }, { label: "2×", ms: 250 },
+  { label: "5×", ms: 100 }, { label: "10×", ms: 50 }, { label: "최대", ms: 0 },
 ];
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -226,7 +232,8 @@ function chooseManual(i) {
   if (state.mode !== "live" || !state.frame || state.frame.done) { return; }
   send({ cmd: "step", action: i, by: "사람", reason: "직접 선택" });
 }
-function delay() { return SPEEDS[Number($("speed").value)].ms; }
+let speedIdx = 1;
+function delay() { return SPEEDS[speedIdx].ms; }
 function startAuto() {
   if ($("policy").value === "manual" && state.mode === "live") { return; }
   state.auto = true; $("auto").textContent = "⏸ 일시정지"; tick();
@@ -299,7 +306,7 @@ function logLine(text, cls = "") {
   log.scrollTop = log.scrollHeight;
 }
 function typeChips(types) {
-  return `<div class="types">${(types ?? []).map(t => `<span class="type" style="background:${TYPE_COLORS[t] ?? "#666"}">${esc(t)}</span>`).join("")}</div>`;
+  return `<div class="types">${(types ?? []).map(t => `<span class="type" style="background:${TYPE_COLORS[t] ?? "#666"}">${esc(TYPE_KO[t] ?? t)}</span>`).join("")}</div>`;
 }
 function hpBar(ratio) {
   const pct = Math.max(0, Math.min(1, ratio ?? 0)) * 100;
@@ -356,7 +363,7 @@ function render(f) {
   const r = $("reason");
   if (f.chosen) {
     r.classList.remove("hidden");
-    r.innerHTML = `<span class="by">직전 선택 · ${esc(f.chosen.by)}</span><b>${esc(f.chosen.label)}</b>${f.chosen.reason ? `<div>${esc(f.chosen.reason)}</div>` : ""}`;
+    r.innerHTML = `<span class="by">직전 선택 · ${esc(f.chosen.by)}</span><b>${esc(f.chosen.label)}</b>${f.chosen.probs ? ` <span class="by">${Math.round((f.chosen.probs[f.chosen.index] ?? 0) * 100)}% ${f.chosen.probSource === "model" ? "(모델 확률)" : "(규칙 점수 비중)"}</span>` : ""}${f.chosen.reason ? `<div>${esc(f.chosen.reason)}</div>` : ""}`;
   } else {
     r.classList.add("hidden");
   }
@@ -386,8 +393,14 @@ $("connect").onclick = connect;
 $("newRun").onclick = newRun;
 $("step").onclick = () => { stopAuto(); stepOnce(); };
 $("auto").onclick = () => (state.auto ? stopAuto() : startAuto());
-$("speed").oninput = () => { $("speedText").textContent = SPEEDS[Number($("speed").value)].label; };
-$("speed").oninput();
+SPEEDS.forEach((s, i) => {
+  const b = document.createElement("button");
+  b.textContent = s.label;
+  b.onclick = () => { speedIdx = i; renderSpeed(); };
+  $("speedBtns").appendChild(b);
+});
+function renderSpeed() { [...$("speedBtns").children].forEach((b, i) => b.classList.toggle("primary", i === speedIdx)); }
+renderSpeed();
 $("policy").onchange = () => { if ($("policy").value === "manual") { stopAuto(); } if (state.frame) { render(state.frame); } refreshButtons(); };
 $("mode").onchange = () => {
   stopAuto();
