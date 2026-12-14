@@ -20,6 +20,12 @@
   button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
                           border-radius: 6px; padding: 5px 10px; }
   button { cursor: pointer; }
+  #gameView { height: calc(100vh - 64px); display: flex; flex-direction: column; padding: 8px 12px 6px; box-sizing: border-box; }
+  #gameFrame { flex: 1; width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #000; }
+  #gameHelp { flex: 1; max-width: 680px; margin: 40px auto; line-height: 1.7; }
+  #gameHelp code { background: var(--panel2); padding: 2px 6px; border-radius: 4px; }
+  #gameHelp a { color: var(--accent); }
+  .credit { font-size: 11px; color: var(--muted, #8a93a8); padding-top: 6px; }
   #speedBtns { display: inline-flex; gap: 4px; }
   #speedBtns button { padding: 3px 8px; }
   button:hover:not(:disabled) { border-color: var(--accent); }
@@ -84,7 +90,8 @@
   <h1>PokeRogue AI Viewer</h1>
   <div class="group">
     <select id="mode" title="모드">
-      <option value="live">라이브 (내 PC 서버)</option>
+      <option value="game">게임 화면 (내 PC)</option>
+      <option value="live">대시보드 (내 PC 서버)</option>
       <option value="replay">리플레이 (파일)</option>
     </select>
   </div>
@@ -92,6 +99,11 @@
     <input id="url" type="text" value="ws://localhost:7710" title="환경 서버 WebSocket 주소">
     <button id="connect">연결</button>
     <span class="status"><span class="dot" id="dot"></span><span id="connText">연결 안 됨</span></span>
+  </div>
+  <div class="group hidden" id="gameConn">
+    <input id="gameUrl" type="text" value="http://localhost:8000/?ai" title="게임 화면 주소">
+    <button id="gameOpen">열기</button>
+    <span class="status" id="gameText"></span>
   </div>
   <div class="group hidden" id="replayLoad">
     <input id="file" type="file" accept=".json,application/json">
@@ -106,14 +118,28 @@
     </select>
     <button id="newRun">새 게임</button>
   </div>
-  <div class="sep"></div>
-  <div class="group">
+  <div class="sep" id="ctrlSep"></div>
+  <div class="group" id="ctrl">
     <button id="step" title="한 단계 진행 (→)">⏭ 한 단계</button>
     <button id="auto" class="primary" title="자동 진행 / 일시정지 (Space)">▶ 자동</button>
     <span class="status">속도</span>
     <span id="speedBtns"></span>
   </div>
 </header>
+
+<div id="gameView" class="hidden">
+  <iframe id="gameFrame" title="PokeRogue 게임 화면" allow="autoplay; fullscreen"></iframe>
+  <div id="gameHelp" class="hidden">
+    <h2>게임 화면에 연결할 수 없어요</h2>
+    <p>진짜 게임 화면은 내 PC에서 돌아가고, 이 페이지는 그 화면을 불러와 보여줘요.</p>
+    <ol>
+      <li>PC의 pokerogue-ai 폴더에서 <code>docker compose --profile game up -d game</code> 실행</li>
+      <li>잠시 뒤 위의 "열기" 클릭. 브라우저가 "로컬 네트워크 접근"을 물으면 허용</li>
+    </ol>
+    <p>또는 PC에서 <a href="http://localhost:8000/?ai">http://localhost:8000/?ai</a> 를 직접 열어도 돼요.</p>
+  </div>
+  <div class="credit">게임 화면·그래픽: PokeRogue (pagefaultgames/pokerogue, AGPL-3.0 / CC-BY-NC-SA-4.0), 비상업 개인 프로젝트. 게임은 내 PC에서 실행되며 이 페이지에는 게임 파일이 올라가 있지 않아요.</div>
+</div>
 
 <main>
   <div>
@@ -406,14 +432,36 @@ $("mode").onchange = () => {
   stopAuto();
   state.mode = $("mode").value;
   const live = state.mode === "live";
+  const game = state.mode === "game";
   $("liveConn").classList.toggle("hidden", !live);
   $("liveNew").classList.toggle("hidden", !live);
-  $("replayLoad").classList.toggle("hidden", live);
+  $("replayLoad").classList.toggle("hidden", state.mode !== "replay");
+  $("gameConn").classList.toggle("hidden", !game);
+  $("ctrl").classList.toggle("hidden", game);
+  $("ctrlSep").classList.toggle("hidden", game);
+  $("gameView").classList.toggle("hidden", !game);
+  document.querySelector("main").classList.toggle("hidden", game);
+  if (game) { openGame(); }
   refreshButtons();
 };
+// The real game runs on the user's PC (Vite dev server); this page only frames it.
+async function openGame() {
+  const url = $("gameUrl").value.trim();
+  $("gameText").textContent = "연결 확인 중…";
+  const ok = await Promise.race([
+    fetch(url, { mode: "no-cors", cache: "no-store" }).then(() => true, () => false),
+    new Promise(r => setTimeout(() => r(false), 4000)),
+  ]);
+  $("gameHelp").classList.toggle("hidden", ok);
+  $("gameFrame").classList.toggle("hidden", !ok);
+  $("gameText").textContent = ok ? "" : "연결 안 됨";
+  if (ok && $("gameFrame").src !== url) { $("gameFrame").src = url; }
+  if (ok) { $("gameFrame").focus(); }
+}
+$("gameOpen").onclick = openGame;
 $("file").onchange = e => { if (e.target.files[0]) { loadReplay(e.target.files[0]); } };
 document.addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") { return; }
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || state.mode === "game") { return; }
   if (e.key === "ArrowRight") { e.preventDefault(); stopAuto(); stepOnce(); }
   if (e.key === " ") { e.preventDefault(); state.auto ? stopAuto() : startAuto(); }
 });
@@ -421,7 +469,10 @@ const params = new URLSearchParams(location.search);
 // Served by the env server itself (http://localhost:7710/): talk to the same host.
 if (location.protocol === "http:" && location.host) { $("url").value = `ws://${location.host}`; }
 if (params.get("ws")) { $("url").value = params.get("ws"); }
-refreshButtons();
+if (params.get("game")) { $("gameUrl").value = params.get("game"); }
+// Default view: the real game screen. ?view=dashboard opens the text dashboard instead.
+$("mode").value = params.get("view") === "dashboard" ? "live" : "game";
+$("mode").onchange();
 </script>
 </body>
 </html>
