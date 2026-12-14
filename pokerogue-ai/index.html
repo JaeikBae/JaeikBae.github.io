@@ -145,6 +145,8 @@
 </main>
 <footer>
   라이브 모드: 내 PC에서 환경 서버를 띄우세요 (<code>docker compose up env</code>, WebSocket 포트 7710).
+  이 페이지에서 연결이 막히면 브라우저의 "로컬 네트워크 접근" 요청을 허용하거나, 서버가 직접 띄워주는
+  <a href="http://localhost:7710/" style="color:var(--accent)">http://localhost:7710/</a> 을 여세요.
   리플레이: 서버를 <code>PRAI_RECORD_DIR</code>와 함께 실행하면 판마다 JSON 기록이 저장돼요.
   단축키: <code>→</code> 한 단계, <code>Space</code> 자동/일시정지.
 </footer>
@@ -181,7 +183,9 @@ function connect() {
   setConn(false, "연결 중…");
   ws.onopen = () => setConn(true, "연결됨");
   ws.onclose = () => { setConn(false, "연결 끊김"); stopAuto(); state.busy = false; refreshButtons(); };
-  ws.onerror = () => setConn(false, "연결 실패: 서버가 켜져 있는지 확인하세요");
+  ws.onerror = () => setConn(false, location.protocol === "https:"
+    ? "연결 실패: 서버가 켜져 있는지, 브라우저의 '로컬 네트워크 접근'을 허용했는지 확인하세요"
+    : "연결 실패: 서버가 켜져 있는지 확인하세요");
   ws.onmessage = ev => {
     state.busy = false;
     const r = JSON.parse(ev.data);
@@ -401,6 +405,8 @@ document.addEventListener("keydown", e => {
   if (e.key === " ") { e.preventDefault(); state.auto ? stopAuto() : startAuto(); }
 });
 const params = new URLSearchParams(location.search);
+// Served by the env server itself (http://localhost:7710/): talk to the same host.
+if (location.protocol === "http:" && location.host) { $("url").value = `ws://${location.host}`; }
 if (params.get("ws")) { $("url").value = params.get("ws"); }
 refreshButtons();
 </script>
